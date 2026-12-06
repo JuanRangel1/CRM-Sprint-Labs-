@@ -23,7 +23,7 @@ test('cadastro da clínica → paciente → edição → exportação e anonimiz
   await page.getByRole('button', { name: 'Novo paciente' }).click();
   await page.getByLabel('Nome', { exact: true }).fill('Maria da Silva');
   await page.getByLabel('Telefone').fill('11999990000');
-  await page.getByRole('button', { name: /^Salvar|Cadastrar/ }).first().click();
+  await page.getByRole('button', { name: 'Salvar', exact: true }).click();
   await page.getByRole('link', { name: 'Maria da Silva' }).click();
   await expect(page.getByRole('heading', { name: 'Maria da Silva' })).toBeVisible();
 

@@ -93,6 +93,10 @@ export interface Professional {
   name: string;
   specialty: string;
   color: string | null;
+  registryType?: string | null;
+  registryCode?: string | null;
+  email?: string | null;
+  phone?: string | null;
 }
 
 export type AppointmentStatus =

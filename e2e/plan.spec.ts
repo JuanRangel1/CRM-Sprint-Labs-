@@ -16,6 +16,7 @@ test('plano: mostra uso versus limites e bloqueia cadastro ao atingir o limite',
   await createProfessional(page, 'Dra. Três', 'Dermatologia');
 
   await page.goto('/professionals');
+  await page.getByRole('button', { name: 'Novo profissional' }).click();
   await page.getByLabel('Nome', { exact: true }).fill('Dr. Quatro');
   await page.getByLabel('Especialidade', { exact: true }).fill('Cardiologia');
   await page.getByRole('button', { name: 'Adicionar' }).click();

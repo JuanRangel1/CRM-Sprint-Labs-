@@ -1,120 +1,179 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { BellRing, CalendarClock, CalendarPlus, ChevronDown, RotateCcw, UserPlus, Users } from 'lucide-react';
+import Link from 'next/link';
+import { useState } from 'react';
 import { ReportsPanel } from '@/components/reports-panel';
-import { Badge, Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { api, Appointment, Paginated, Patient, STATUS_LABEL } from '@/lib/api';
+import { Button } from '@/components/ui/button';
+import { StatCard } from '@/components/ui/stat';
+import { api, Paginated, Patient } from '@/lib/api';
 import { useCan, useMe } from '@/lib/auth';
-import { addDays, fmtTime, fmtWeekday, startOfDay } from '@/lib/dates';
+import { fmtTime } from '@/lib/dates';
+import { cn } from '@/lib/utils';
+import { useDashboardData } from './data';
+import { HeroCard } from './hero-card';
+import { Load } from './load';
+import { NextSteps } from './next-steps';
+import { UpNext } from './up-next';
+import { WeekChart } from './week-chart';
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+};
+
+function until(startsAt: string, endsAt: string, now: number) {
+  const start = new Date(startsAt).getTime();
+  if (now >= start && now < new Date(endsAt).getTime()) return 'em andamento';
+  const min = Math.round((start - now) / 60_000);
+  if (min <= 0) return 'agora';
+  if (min < 60) return `em ${min} min`;
+  const h = Math.floor(min / 60);
+  return `em ${h} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
 
 export default function DashboardPage() {
   const can = useCan();
   const { data: me } = useMe();
-  const today = startOfDay(new Date());
-  const weekEnd = addDays(today, 7);
+  const [showReports, setShowReports] = useState(false);
 
   const canAppointments = can('appointments:read');
   const canPatients = can('patients:read');
 
-  const week = useQuery({
-    queryKey: ['appointments', 'week', today.toISOString()],
-    queryFn: () => api<Appointment[]>(`appointments?from=${today.toISOString()}&to=${weekEnd.toISOString()}`),
-    enabled: canAppointments,
-  });
+  const d = useDashboardData(canAppointments);
+  const loading = d.query.isPending;
   const patients = useQuery({
     queryKey: ['patients', 'count'],
     queryFn: () => api<Paginated<Patient>>('patients?pageSize=1'),
     enabled: canPatients,
   });
 
-  const all = week.data ?? [];
-  const active = all.filter((a) => a.status !== 'CANCELED');
-  const tomorrow = addDays(today, 1);
-  const todays = active.filter((a) => new Date(a.startsAt) >= today && new Date(a.startsAt) < tomorrow);
-
-  const chart = Array.from({ length: 7 }, (_, i) => {
-    const day = addDays(today, i);
-    const next = addDays(day, 1);
-    return {
-      dia: fmtWeekday(day),
-      consultas: active.filter((a) => new Date(a.startsAt) >= day && new Date(a.startsAt) < next).length,
-    };
-  });
-
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Olá, {me?.name.split(' ')[0]}</h1>
-        <p className="text-sm text-muted">Resumo da sua clínica.</p>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {greeting()}, {me?.name.split(' ')[0]}
+          </h1>
+          <p className="mt-1 text-sm text-muted first-letter:uppercase">
+            {new Date(d.now).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {can('patients:create') && (
+            <Button asChild variant="outline">
+              <Link href="/patients">
+                <UserPlus aria-hidden className="h-4 w-4" />
+                Novo paciente
+              </Link>
+            </Button>
+          )}
+          {can('appointments:create') && (
+            <Button asChild>
+              <Link href="/agenda">
+                <CalendarPlus aria-hidden className="h-4 w-4" />
+                Novo agendamento
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        {canAppointments && <Stat label="Consultas hoje" value={todays.length} loading={week.isPending} />}
-        {canAppointments && <Stat label="Próximos 7 dias" value={active.length} loading={week.isPending} />}
-        {canPatients && <Stat label="Pacientes ativos" value={patients.data?.total ?? 0} loading={patients.isPending} />}
-      </div>
-
-      {canAppointments && (
-        <div className="grid gap-4 lg:grid-cols-5">
-          <Card className="lg:col-span-3">
-            <CardHeader>
-              <CardTitle>Consultas nos próximos 7 dias</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="h-64" role="img" aria-label="Gráfico de consultas por dia nos próximos 7 dias">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chart}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="dia" tickLine={false} fontSize={12} />
-                    <YAxis allowDecimals={false} tickLine={false} axisLine={false} fontSize={12} width={28} />
-                    <Tooltip cursor={{ fill: '#f1f5f9' }} />
-                    <Bar dataKey="consultas" name="Consultas" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>Hoje</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {todays.length === 0 ? (
-                <p className="text-sm text-muted">Nenhuma consulta para hoje.</p>
-              ) : (
-                <ul className="space-y-3">
-                  {todays.map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-2 text-sm">
-                      <div className="min-w-0">
-                        <p className="truncate font-medium">{a.patient.name}</p>
-                        <p className="truncate text-xs text-muted">
-                          {fmtTime(a.startsAt)} · {a.professional.name}
-                        </p>
-                      </div>
-                      <Badge tone={a.status === 'CONFIRMED' ? 'success' : 'neutral'}>{STATUS_LABEL[a.status]}</Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+      {canAppointments && d.query.isError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-red-200 bg-red-50 px-5 py-4">
+          <p className="text-sm font-medium text-red-800">Não foi possível carregar a agenda.</p>
+          <Button variant="outline" size="sm" onClick={() => d.query.refetch()}>
+            <RotateCcw aria-hidden className="h-3.5 w-3.5" />
+            Tentar de novo
+          </Button>
         </div>
       )}
 
-      {can('reports:read') && <ReportsPanel />}
-    </div>
-  );
-}
+      {canAppointments && !d.query.isError && (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-5 max-sm:[&>:last-child:nth-child(even)]:col-span-2">
+            <div className="col-span-full min-w-0 xl:col-span-2">
+              <HeroCard hero={d.hero} loading={loading} />
+            </div>
+            <StatCard
+              label="Próxima consulta"
+              value={d.next ? fmtTime(d.next.startsAt) : '—'}
+              hint={d.next ? `${d.next.patient.name.split(' ')[0]} · ${until(d.next.startsAt, d.next.endsAt, d.now)}` : 'Sem consultas restantes hoje'}
+              icon={CalendarClock}
+              href="/agenda"
+              loading={loading}
+            />
+            <StatCard
+              label="A confirmar na semana"
+              value={d.toConfirmWeek}
+              hint={d.toConfirmWeek === 0 ? 'Tudo confirmado' : 'consultas ainda só agendadas'}
+              icon={BellRing}
+              tone={d.toConfirmWeek > 0 ? 'warning' : 'neutral'}
+              href="/agenda"
+              loading={loading}
+            />
+            {canPatients && (
+              <StatCard
+                label="Pacientes ativos"
+                value={patients.data?.total ?? 0}
+                hint="cadastrados na clínica"
+                icon={Users}
+                tone="neutral"
+                href="/patients"
+                loading={patients.isPending}
+              />
+            )}
+          </div>
 
-function Stat({ label, value, loading }: { label: string; value: number; loading: boolean }) {
-  return (
-    <Card>
-      <CardContent>
-        <p className="text-sm text-muted">{label}</p>
-        <p className="mt-1 text-3xl font-bold">{loading ? '–' : value}</p>
-      </CardContent>
-    </Card>
+          <div className="grid items-start gap-4 lg:grid-cols-5">
+            <div className="min-w-0 lg:col-span-3">
+              <WeekChart week={d.week} loading={loading} />
+            </div>
+            <div className="min-w-0 lg:col-span-2">
+              <NextSteps
+                waiting={d.waiting}
+                overdue={d.overdue}
+                todayToConfirm={d.todayToConfirm}
+                tomorrowToConfirm={d.tomorrowToConfirm}
+                loading={loading}
+              />
+            </div>
+          </div>
+
+          <div className="grid items-start gap-4 lg:grid-cols-5">
+            <div className="min-w-0 lg:col-span-3">
+              <UpNext remaining={d.remaining} tomorrow={d.tomorrowList} nextId={d.next?.id} loading={loading} />
+            </div>
+            <div className="min-w-0 lg:col-span-2">
+              <Load rows={d.load} loading={loading} />
+            </div>
+          </div>
+        </>
+      )}
+
+      {can('reports:read') && (
+        <div className="pt-2">
+          <button
+            type="button"
+            aria-expanded={showReports}
+            aria-controls="relatorio"
+            onClick={() => setShowReports((s) => !s)}
+            className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-card border bg-card px-5 py-4 text-left shadow-[var(--shadow-card)] transition-colors hover:bg-slate-50"
+          >
+            <span>
+              <span className="block font-semibold">Relatório de atendimentos</span>
+              <span className="block text-sm text-muted">Faltas, cancelamentos e novos pacientes por período</span>
+            </span>
+            <ChevronDown aria-hidden className={cn('h-5 w-5 shrink-0 text-muted transition-transform', showReports && 'rotate-180')} />
+          </button>
+          {showReports && (
+            <div id="relatorio" className="mt-5">
+              <ReportsPanel />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

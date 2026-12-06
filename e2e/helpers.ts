@@ -35,6 +35,7 @@ export async function createPatient(page: Page, name: string) {
 
 export async function createProfessional(page: Page, name: string, specialty: string) {
   await page.goto('/professionals');
+  await page.getByRole('button', { name: 'Novo profissional' }).click();
   await page.getByLabel('Nome', { exact: true }).fill(name);
   await page.getByLabel('Especialidade', { exact: true }).fill(specialty);
   await page.getByRole('button', { name: 'Adicionar' }).click();
@@ -72,4 +73,16 @@ export async function login(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel('E-mail').fill(email);
   await page.getByLabel('Senha', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Entrar no painel' }).click();
+}
+
+/** Abre o painel "Novo agendamento", escolhe o paciente pela busca e agenda para o horário dado. */
+export async function book(page: Page, patient: string, time: string) {
+  await page.getByRole('button', { name: 'Novo agendamento' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Novo agendamento' });
+  await dialog.getByPlaceholder('Buscar paciente pelo nome').fill(patient);
+  await dialog.getByRole('option', { name: new RegExp(patient) }).click();
+  await dialog.getByLabel('Profissional').selectOption({ index: 1 });
+  await dialog.getByLabel('Horário').fill(time);
+  await dialog.getByRole('button', { name: 'Agendar' }).click();
+  return dialog;
 }

@@ -20,9 +20,9 @@ test('financeiro: lança receita, marca como recebida e estorna', async ({ page 
   await expect(row.getByRole('button', { name: 'Marcar recebido' })).toHaveCount(0);
   await expect(page.getByText('Saldo realizado').locator('..')).toContainText('150,00');
 
-  // estorno = cancelar (nada é apagado); o diálogo de confirmação é aceito
-  page.once('dialog', (d) => d.accept());
+  // estorno = cancelar (nada é apagado); pede confirmação num diálogo
   await row.getByRole('button', { name: 'Estornar' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Estornar' }).click();
   await expect(row.getByRole('button', { name: 'Estornar' })).toHaveCount(0);
   await expect(page.getByText('Saldo realizado').locator('..')).not.toContainText('150,00');
 });

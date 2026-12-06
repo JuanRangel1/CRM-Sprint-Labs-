@@ -5,7 +5,7 @@ test('prontuário: proprietário não acessa; profissional convidado define a se
   const { id } = await registerClinic(page, 'prontuario');
 
   // painel do proprietário
-  await expect(page.getByRole('heading', { name: /^Olá, / })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^(Bom dia|Boa tarde|Boa noite), / })).toBeVisible();
   await createPatient(page, 'Paciente Prontuário');
 
   // sem autorização explícita, o proprietário não vê o prontuário
@@ -34,7 +34,7 @@ test('prontuário: proprietário não acessa; profissional convidado define a se
   await expect(dra).toHaveURL(/\/login/);
   await login(dra, email);
   await expect(dra).toHaveURL(/\/dashboard/);
-  await expect(dra.getByRole('heading', { name: 'Olá, Dra.' })).toBeVisible();
+  await expect(dra.getByRole('heading', { name: /^(Bom dia|Boa tarde|Boa noite), Dra./ })).toBeVisible();
 
   // registra a evolução
   await dra.goto('/patients');

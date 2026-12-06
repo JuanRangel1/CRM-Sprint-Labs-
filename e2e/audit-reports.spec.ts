@@ -22,10 +22,12 @@ test('auditoria mostra quem exportou dados; painel de relatórios aparece no das
 
   // relatórios no painel
   await page.getByRole('link', { name: 'Painel' }).click();
+  await page.getByRole('button', { name: /Relatório de atendimentos/ }).click(); // o relatório fica recolhido no painel
   await expect(page.getByRole('heading', { name: 'Relatório de atendimentos' })).toBeVisible();
+  const novos = () => page.getByText('Novos pacientes', { exact: true }).locator('xpath=ancestor::div[contains(@class,"rounded-card")][1]');
   await expect(page.getByText('Taxa de faltas')).toBeVisible();
   await expect(page.getByText('Sem consultas no período.')).toBeVisible();
-  await expect(page.getByText('Novos pacientes').locator('..')).toContainText('1');
+  await expect(novos()).toContainText('1');
   await page.getByLabel('Período do relatório').selectOption('90');
-  await expect(page.getByText('Novos pacientes').locator('..')).toContainText('1');
+  await expect(novos()).toContainText('1');
 });

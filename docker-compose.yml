@@ -61,7 +61,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      SMTP_HOST: ${SMTP_HOST:?Defina SMTP_HOST no .env (obrigatório em produção; o worker não sobe sem e-mail configurado)}
+      SMTP_HOST: ${SMTP_HOST:-} # obrigatório em produção: o próprio worker se recusa a subir sem ele quando NODE_ENV=production
       DATABASE_URL: postgresql://crm_worker:${CRM_WORKER_PASSWORD:-crm_worker_dev_password}@postgres:5432/${POSTGRES_DB:-crmclinicas}?schema=public
       REDIS_URL: redis://redis:6379
       WEB_URL: ${WEB_URL:-http://localhost:3000}
@@ -79,7 +79,7 @@ services:
     environment:
       API_URL: http://api:3001
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000" # mude WEB_PORT no .env se a 3000 estiver ocupada (e ajuste WEB_URL e CORS_ORIGIN)
     depends_on:
       - api
 
