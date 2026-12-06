@@ -2,10 +2,10 @@ FROM node:22-alpine AS build
 WORKDIR /app
 RUN apk add --no-cache openssl && corepack enable
 COPY pnpm-workspace.yaml package.json ./
-COPY packages/types/package.json packages/types/
+# O postinstall da raiz compila o pacote types, então o código dele precisa estar presente antes do install.
+COPY packages/types packages/types
 COPY apps/worker/package.json apps/worker/
 RUN pnpm install --filter @crmclinicas/worker... --no-frozen-lockfile
-COPY packages/types packages/types
 COPY prisma prisma
 COPY apps/worker apps/worker
 RUN pnpm --filter @crmclinicas/types build \

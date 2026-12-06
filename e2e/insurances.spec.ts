@@ -23,11 +23,12 @@ test('convênios: cadastra, vincula ao paciente, desativa e mantém o histórico
   await page.getByLabel('Convênio').selectOption({ label: 'Unimed Teste' });
   await page.getByLabel('Carteirinha').fill('0001-2222');
   await page.getByRole('button', { name: 'Salvar', exact: true }).click();
-  await expect(page.getByRole('row', { name: /Paciente Convênio/ })).toContainText('Unimed Teste');
+  await expect(page.getByRole('listitem').filter({ hasText: 'Paciente Convênio' })).toContainText('Unimed Teste');
 
   // ficha mostra o convênio e a carteirinha
   await page.getByRole('link', { name: 'Paciente Convênio' }).click();
-  await expect(page.getByText('Convênio Unimed Teste (0001-2222)')).toBeVisible();
+  await expect(page.getByText('Convênio Unimed Teste')).toBeVisible();
+  await expect(page.getByText('0001-2222')).toBeVisible();
 
   // desativar o convênio não some da ficha; fica marcado como inativo na edição
   await page.goto('/insurances');
@@ -35,7 +36,8 @@ test('convênios: cadastra, vincula ao paciente, desativa e mantém o histórico
   await expect(page.getByRole('listitem').filter({ hasText: 'Unimed Teste' })).toContainText('Inativo');
   await page.goto('/patients');
   await page.getByRole('link', { name: 'Paciente Convênio' }).click();
-  await expect(page.getByText('Convênio Unimed Teste (0001-2222)')).toBeVisible();
+  await expect(page.getByText('Convênio Unimed Teste')).toBeVisible();
+  await expect(page.getByText('0001-2222')).toBeVisible();
   await page.getByRole('button', { name: 'Editar cadastro' }).click();
   await expect(page.getByLabel('Convênio')).toHaveValue(/.+/);
   await expect(page.getByLabel('Convênio').locator('option:checked')).toHaveText('Unimed Teste (inativo)');
