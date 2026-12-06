@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: crm
+          POSTGRES_PASSWORD: crm_ci_password
+          POSTGRES_DB: crmclinicas_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U crm -d crmclinicas_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    env:
+      # Banco e Redis descartáveis do CI: os testes truncam tabelas e esvaziam o Redis db 15.
+      DATABASE_URL: postgresql://crm:crm_ci_password@localhost:5432/crmclinicas_test?schema=public
+      REDIS_URL: redis://localhost:6379/15
+      JWT_ACCESS_SECRET: ci-secret-ci-secret-ci-secret-ci-secret-123456
+      WEB_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependências (compila @crmclinicas/types no postinstall)
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Papéis do banco, cliente Prisma e migrations (inclui as políticas de RLS)
+        run: |
+          PGPASSWORD=crm_ci_password psql -h localhost -U crm crmclinicas_test -v ON_ERROR_STOP=1 -f prisma/rls/roles.sql
+          pnpm db:generate
+          pnpm --filter @crmclinicas/api prisma:deploy
+
+      - name: Migrations aplicadas por SQL puro == esquema criado pelo prisma migrate deploy
+        env:
+          PGHOST: localhost
+          PGUSER: crm
+          PGPASSWORD: crm_ci_password
+        run: scripts/check-migrations.sh crmclinicas_test
+
+      - name: Checagem de tipos
+        run: |
+          pnpm --filter @crmclinicas/api exec tsc --noEmit -p tsconfig.json
+          pnpm --filter @crmclinicas/worker exec tsc --noEmit -p tsconfig.json
+          pnpm --filter @crmclinicas/web typecheck
+
+      - name: Testes unitários e de integração do worker (Redis real)
+        run: pnpm --filter @crmclinicas/worker test
+
+      - name: Testes unitários da API
+        run: pnpm --filter @crmclinicas/api test
+
+      - name: Testes e2e da API (isolamento entre clínicas, permissões, prontuário, financeiro, equipe, fila)
+        run: pnpm test:e2e
+
+      - name: Permitir TRUNCATE ao papel de teste (só o resetDb dos e2e precisa)
+        run: PGPASSWORD=crm_ci_password psql -h localhost -U crm crmclinicas_test -c "GRANT TRUNCATE ON ALL TABLES IN SCHEMA public TO crm_app"
+
+      - name: Repetir os e2e com papel SEM bypass de RLS (segunda barreira ativa)
+        env:
+          DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/crmclinicas_test?schema=public
+        run: pnpm test:e2e
+
+      - name: Build de produção
+        run: pnpm build
+
+      - name: Testes de navegador (Playwright, API e web reais, API com papel sem bypass de RLS)
+        env:
+          E2E_DATABASE_URL: postgresql://crm_app:crm_app@localhost:5432/crmclinicas_test?schema=public
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright test
