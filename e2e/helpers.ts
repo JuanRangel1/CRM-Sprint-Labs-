@@ -11,13 +11,16 @@ export async function registerClinic(page: Page, label: string) {
   const id = `${Date.now()}${n}`;
   const ownerEmail = `${label}-${id}@example.com`;
   await page.goto('/register');
+  // etapa 1: sobre a clínica
   await page.getByLabel('Nome da clínica').fill(`Clínica ${label} ${id}`);
   await page.getByLabel('E-mail da clínica').fill(`clinica-${id}@example.com`);
-  await page.getByLabel('Seu nome').fill('Dona Teste');
-  await page.getByLabel('Seu e-mail (login)').fill(ownerEmail);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  // etapa 2: acesso do proprietário
+  await page.getByLabel('Seu nome completo').fill('Dona Teste');
+  await page.getByLabel('E-mail de acesso').fill(ownerEmail);
   await page.getByLabel('Senha', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirmar senha').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar minha conta' }).click();
   await expect(page).toHaveURL(/\/dashboard/);
   return { id, ownerEmail };
 }
@@ -67,6 +70,6 @@ export async function mailLink(kind: 'password-reset' | 'user-invite', to: strin
 export async function login(page: Page, email: string, password = PASSWORD) {
   await page.goto('/login');
   await page.getByLabel('E-mail').fill(email);
-  await page.getByLabel('Senha').fill(password);
-  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByLabel('Senha', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Entrar no painel' }).click();
 }
