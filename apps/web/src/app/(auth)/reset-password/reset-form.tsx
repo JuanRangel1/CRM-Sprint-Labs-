@@ -19,8 +19,15 @@ const schema = z
       .regex(/\d/, 'Inclua ao menos um número'),
     confirm: z.string(),
   })
-  .refine((v) => v.password === v.confirm, { path: ['confirm'], message: 'As senhas não coincidem' });
+  .refine((v) => v.password === v.confirm, {
+    path: ['confirm'],
+    message: 'As senhas não coincidem',
+  });
 type Values = z.infer<typeof schema>;
+
+const field = 'h-12 rounded-xl text-base placeholder:text-muted/60';
+const cta =
+  'h-12 w-full rounded-xl text-base shadow-sm shadow-teal-900/10 hover:-translate-y-px active:translate-y-0 active:scale-[0.99] motion-safe:transition-all';
 
 export function ResetPasswordForm() {
   const router = useRouter();
@@ -34,12 +41,16 @@ export function ResetPasswordForm() {
 
   if (!token) {
     return (
-      <div className="space-y-3">
-        <h1 className="text-xl font-semibold">Link inválido</h1>
-        <p className="text-sm text-muted">O link de redefinição está incompleto. Solicite um novo.</p>
-        <Link href="/forgot-password" className="text-sm text-primary hover:underline">
-          Solicitar novo link
-        </Link>
+      <div className="space-y-6">
+        <div className="space-y-3">
+          <h1 className="text-3xl font-bold leading-tight tracking-tight">
+            Link <span className="text-primary">inválido.</span>
+          </h1>
+          <p className="text-base text-muted">O link de redefinição está incompleto. Solicite um novo.</p>
+        </div>
+        <Button asChild className={cta}>
+          <Link href="/forgot-password">Solicitar novo link</Link>
+        </Button>
       </div>
     );
   }
@@ -47,7 +58,10 @@ export function ResetPasswordForm() {
   async function onSubmit(values: Values) {
     setError(null);
     try {
-      await api('auth/reset-password', { method: 'POST', body: { token, password: values.password } });
+      await api('auth/reset-password', {
+        method: 'POST',
+        body: { token, password: values.password },
+      });
       router.replace('/login');
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Falha ao redefinir');
@@ -55,19 +69,38 @@ export function ResetPasswordForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5" noValidate>
-      <div>
-        <h1 className="text-xl font-semibold">Nova senha</h1>
-        <p className="text-sm text-muted">Escolha uma senha nova. Você será desconectado dos outros dispositivos.</p>
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6" noValidate>
+      <div className="space-y-3">
+        <h1 className="text-3xl font-bold leading-tight tracking-tight">
+          Nova <span className="text-primary">senha.</span>
+        </h1>
+        <p className="text-base text-muted">Escolha uma senha nova. Você será desconectado dos outros dispositivos.</p>
       </div>
+
       <FormError message={error} />
-      <Field label="Nova senha" error={errors.password?.message}>
-        <Input type="password" autoComplete="new-password" {...register('password')} />
-      </Field>
-      <Field label="Confirmar senha" error={errors.confirm?.message}>
-        <Input type="password" autoComplete="new-password" {...register('confirm')} />
-      </Field>
-      <Button type="submit" className="w-full" disabled={isSubmitting}>
+
+      <div className="space-y-4">
+        <Field label="Nova senha" error={errors.password?.message}>
+          <Input
+            type="password"
+            autoComplete="new-password"
+            placeholder="Mín. 8 caracteres, com letras e números"
+            className={field}
+            {...register('password')}
+          />
+        </Field>
+        <Field label="Confirmar senha" error={errors.confirm?.message}>
+          <Input
+            type="password"
+            autoComplete="new-password"
+            placeholder="Repita a nova senha"
+            className={field}
+            {...register('confirm')}
+          />
+        </Field>
+      </div>
+
+      <Button type="submit" disabled={isSubmitting} className={cta}>
         {isSubmitting ? 'Salvando…' : 'Redefinir senha'}
       </Button>
     </form>

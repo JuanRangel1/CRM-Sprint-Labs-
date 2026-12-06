@@ -10,11 +10,12 @@ test('cadastro da clínica → paciente → edição → exportação e anonimiz
   await page.goto('/register');
   await page.getByLabel('Nome da clínica').fill(`Clínica Browser ${id}`);
   await page.getByLabel('E-mail da clínica').fill(`clinica-${id}@example.com`);
-  await page.getByLabel('Seu nome').fill('Dona Teste');
-  await page.getByLabel('Seu e-mail (login)').fill(ownerEmail);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByLabel('Seu nome completo').fill('Dona Teste');
+  await page.getByLabel('E-mail de acesso').fill(ownerEmail);
   await page.getByLabel('Senha', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Confirmar senha').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Criar conta' }).click();
+  await page.getByRole('button', { name: 'Criar minha conta' }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 
   // novo paciente
