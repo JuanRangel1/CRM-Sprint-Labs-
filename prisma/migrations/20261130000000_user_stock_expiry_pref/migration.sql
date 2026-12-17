@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "stockExpiryEmails" BOOLEAN NOT NULL DEFAULT true;

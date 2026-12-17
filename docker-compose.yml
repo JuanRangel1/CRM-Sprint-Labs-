@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-crm}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-crm_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-crmclinicas}
+      CRM_APP_PASSWORD: ${CRM_APP_PASSWORD:-crm_app_dev_password}
+      CRM_WORKER_PASSWORD: ${CRM_WORKER_PASSWORD:-crm_worker_dev_password}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro # cria crm_app e crm_worker na 1ª inicialização do volume
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-crm} -d ${POSTGRES_DB:-crmclinicas}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # A API roda como crm_app (sujeita à RLS). Só as migrations usam o dono do banco.
+      DATABASE_URL: postgresql://crm_app:${CRM_APP_PASSWORD:-crm_app_dev_password}@postgres:5432/${POSTGRES_DB:-crmclinicas}?schema=public
+      MIGRATE_DATABASE_URL: postgresql://${POSTGRES_USER:-crm}:${POSTGRES_PASSWORD:-crm_dev_password}@postgres:5432/${POSTGRES_DB:-crmclinicas}?schema=public
+      REDIS_URL: redis://redis:6379
+      STORAGE_DIR: /app/storage
+    volumes:
+      - uploads:/app/storage # anexos do prontuário: faça backup junto com o banco
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SMTP_HOST: ${SMTP_HOST:?Defina SMTP_HOST no .env (obrigatório em produção; o worker não sobe sem e-mail configurado)}
+      DATABASE_URL: postgresql://crm_worker:${CRM_WORKER_PASSWORD:-crm_worker_dev_password}@postgres:5432/${POSTGRES_DB:-crmclinicas}?schema=public
+      REDIS_URL: redis://redis:6379
+      WEB_URL: ${WEB_URL:-http://localhost:3000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:3001
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:

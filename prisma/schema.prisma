@@ -1,0 +1,556 @@
+generator client {
+  provider   = "prisma-client-js"
+  // Motor "sem Rust" (GA no Prisma 6.16+): consultas compiladas em WASM e
+  // execução pelo driver `pg` via @prisma/adapter-pg. Dispensa o download de
+  // binários nativos (que falha em ambientes com rede restrita) e os
+  // problemas de openssl em imagens Alpine.
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  SUPER_ADMIN
+  OWNER
+  ADMIN
+  MANAGER
+  RECEPTIONIST
+  PROFESSIONAL
+  FINANCE
+}
+
+enum ClinicType {
+  MEDICAL
+  DENTAL
+  DERMATOLOGY
+  PHYSIOTHERAPY
+  PSYCHOLOGY
+  AESTHETICS
+  MULTIDISCIPLINARY
+}
+
+enum ClinicStatus {
+  ACTIVE
+  SUSPENDED
+  CANCELED
+}
+
+enum PlanTier {
+  TRIAL
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  CHECKED_IN
+  IN_PROGRESS
+  COMPLETED
+  CANCELED
+  NO_SHOW
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionStatus {
+  PENDING
+  PAID
+  CANCELED
+}
+
+enum PaymentMethod {
+  CASH
+  PIX
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  HEALTH_PLAN
+  OTHER
+}
+
+// ---------------------------------------------------------------------------
+// Tenant
+// ---------------------------------------------------------------------------
+
+model Clinic {
+  id          String       @id @default(uuid())
+  name        String
+  legalName   String?
+  document    String? // CNPJ
+  type        ClinicType   @default(MULTIDISCIPLINARY)
+  specialties String[]     @default([])
+  email       String
+  phone       String?
+  logoUrl     String?
+  addressLine String?
+  city        String?
+  state       String?
+  zipCode     String?
+  status      ClinicStatus @default(ACTIVE)
+  plan        PlanTier     @default(TRIAL)
+  trialEndsAt DateTime?
+  timezone    String       @default("America/Sao_Paulo")
+  // Dia (no fuso da clínica) em que o aviso de validade do estoque foi enviado; garante no máximo 1 por dia.
+  stockAlertSentOn DateTime? @db.Date
+  // Desligamento geral do aviso de validade para a clínica toda (gerenciado por quem tem clinic:manage).
+  stockAlertsEnabled Boolean @default(true)
+  settings    Json         @default("{}")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  users         User[]
+  professionals Professional[]
+  patients      Patient[]
+  insurances    Insurance[]
+  recordAttachments RecordAttachment[]
+  stockItems    StockItem[]
+  claimBatches ClaimBatch[]
+  insuranceClaims InsuranceClaim[]
+  stockMovements StockMovement[]
+  stockBatches  StockBatch[]
+  appointments  Appointment[]
+  auditLogs     AuditLog[]
+  recordEntries MedicalRecordEntry[]
+  transactions  FinancialTransaction[]
+
+  @@index([status])
+  @@map("clinics")
+}
+
+// ---------------------------------------------------------------------------
+// Usuários e sessões
+// ---------------------------------------------------------------------------
+
+model User {
+  id               String     @id @default(uuid())
+  // null apenas para SUPER_ADMIN da plataforma
+  clinicId         String?
+  email            String     @unique
+  name             String
+  passwordHash     String
+  role             Role
+  // permissões extras concedidas além das do papel (ex.: "medical_records:read")
+  extraPermissions String[]   @default([])
+  status           UserStatus @default(ACTIVE)
+  failedLogins     Int        @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  // Preferência de e-mail: aviso diário de validade do estoque (só vale para quem gerencia a clínica)
+  stockExpiryEmails Boolean   @default(true)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  clinic              Clinic?              @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  professional        Professional?
+  recordEntries       MedicalRecordEntry[]
+  transactions        FinancialTransaction[]
+
+  @@index([clinicId, role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid())
+  userId     String
+  // todos os tokens derivados de um mesmo login compartilham a família;
+  // reutilização de um token já rotacionado revoga a família inteira
+  familyId   String
+  tokenHash  String    @unique
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// Domínio da clínica (todas as tabelas carregam clinicId)
+// ---------------------------------------------------------------------------
+
+model Professional {
+  id           String   @id @default(uuid())
+  clinicId     String
+  userId       String?  @unique
+  name         String
+  specialty    String
+  registryType String? // CRM, CRO, CREFITO, CRP...
+  registryCode String?
+  email        String?
+  phone        String?
+  color        String? // cor na agenda
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  clinic       Clinic        @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  user         User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  appointments Appointment[]
+
+  @@index([clinicId, active])
+  @@map("professionals")
+}
+
+model Patient {
+  id        String    @id @default(uuid())
+  clinicId  String
+  name      String
+  document  String? // CPF
+  birthDate DateTime?
+  gender    String?
+  email     String?
+  phone     String?
+  // Autorização para lembretes por SMS/WhatsApp (LGPD: consentimento específico, revogável)
+  messagingConsent   Boolean   @default(false)
+  messagingConsentAt DateTime?
+  addressLine String?
+  city      String?
+  state     String?
+  zipCode   String?
+  notes     String?
+  active    Boolean   @default(true)
+  insuranceId         String?
+  insuranceCardNumber String?
+  anonymizedAt DateTime? // LGPD: dados pessoais removidos (irreversível)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  clinic        Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  insurance     Insurance?           @relation(fields: [insuranceId], references: [id], onDelete: SetNull)
+  appointments  Appointment[]
+  recordEntries MedicalRecordEntry[]
+  transactions  FinancialTransaction[]
+
+  @@unique([clinicId, document])
+  @@index([clinicId, name])
+  @@index([clinicId, phone])
+  @@index([clinicId, insuranceId])
+  @@map("patients")
+  insuranceClaims InsuranceClaim[]
+  stockMovements StockMovement[]
+  recordAttachments RecordAttachment[]
+}
+
+// Anexos do prontuário (exames, laudos, documentos). IMUTÁVEIS, como o prontuário: sem update/delete.
+// O arquivo fica no storage (disco/S3) sob uma chave gerada pelo servidor; o banco guarda só metadados.
+model RecordAttachment {
+  id            String   @id @default(uuid())
+  clinicId      String
+  patientId     String
+  recordEntryId String? // registro do prontuário ao qual o anexo se refere (opcional)
+  fileName      String
+  mimeType      String
+  sizeBytes     Int
+  sha256        String
+  storageKey    String   @unique
+  description   String?
+  uploadedById  String?
+  createdAt     DateTime @default(now())
+
+  clinic  Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([clinicId, patientId, createdAt])
+  @@map("record_attachments")
+}
+
+// Convênios aceitos pela clínica. Não são apagados: desativam-se (pacientes mantêm o vínculo histórico).
+enum ClaimStatus {
+  DRAFT
+  SUBMITTED
+  PAID
+  DENIED
+  CANCELED
+}
+
+// Guia de cobrança a um convênio (controle interno de faturamento; NÃO é o XML TISS da ANS).
+model InsuranceClaim {
+  id                  String      @id @default(uuid())
+  clinicId            String
+  insuranceId         String
+  patientId           String
+  appointmentId       String?     @unique
+  batchId             String?
+  competence          String // yyyy-mm, derivada de serviceDate
+  serviceDate         DateTime    @db.Date
+  procedureCode       String? // código TUSS, texto livre (não validado)
+  description         String
+  authorizationNumber String?
+  amountCents         Int
+  paidAmountCents     Int?
+  status              ClaimStatus @default(DRAFT)
+  submittedAt         DateTime?
+  resolvedAt          DateTime?
+  denialReason        String?
+  createdById         String?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  insurance   Insurance    @relation(fields: [insuranceId], references: [id], onDelete: Restrict)
+  patient     Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: NoAction)
+  batch       ClaimBatch?  @relation(fields: [batchId], references: [id], onDelete: NoAction)
+
+  @@index([clinicId, competence, status])
+  @@index([batchId])
+  @@index([clinicId, insuranceId])
+  @@index([clinicId, patientId])
+  @@map("insurance_claims")
+}
+
+// Lote de envio: guias em rascunho de um convênio/competência enviadas juntas.
+model ClaimBatch {
+  id          String   @id @default(uuid())
+  clinicId    String
+  insuranceId String
+  competence  String
+  protocol    String? // protocolo informado pelo convênio ao receber o lote
+  claimsCount Int
+  totalCents  Int
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  clinic    Clinic           @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  insurance Insurance        @relation(fields: [insuranceId], references: [id], onDelete: Restrict)
+  claims    InsuranceClaim[]
+
+  @@index([clinicId, competence])
+  @@map("claim_batches")
+}
+
+model Insurance {
+  id        String   @id @default(uuid())
+  clinicId  String
+  name      String
+  code      String? // registro na ANS ou código interno
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clinic   Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patients Patient[]
+  claims   InsuranceClaim[]
+  batches  ClaimBatch[]
+
+  @@unique([clinicId, name])
+  @@map("insurances")
+}
+
+model Appointment {
+  id             String            @id @default(uuid())
+  clinicId       String
+  patientId      String
+  professionalId String
+  startsAt       DateTime
+  endsAt         DateTime
+  status         AppointmentStatus @default(SCHEDULED)
+  reason         String?
+  notes          String?
+  reminderSentAt DateTime?
+  // Hash (sha256) do token de confirmação enviado ao paciente. O token em claro é
+  // `<clinicId>.<aleatório>` e só existe no e-mail/mensagem.
+  confirmationTokenHash String? @unique
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  clinic       Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient      Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  professional Professional @relation(fields: [professionalId], references: [id], onDelete: Restrict)
+  transactions FinancialTransaction[]
+
+  stockMovements StockMovement[]
+  claim InsuranceClaim?
+
+  @@index([clinicId, startsAt])
+  @@index([reminderSentAt, startsAt])
+  @@index([clinicId, professionalId, startsAt])
+  @@index([clinicId, patientId])
+  @@map("appointments")
+}
+
+// Prontuário: registros IMUTÁVEIS (sem update/delete na API). Correções são
+// feitas por adendo, que aponta para o registro original em `amendsId`.
+model MedicalRecordEntry {
+  id            String   @id @default(uuid())
+  clinicId      String
+  patientId     String
+  authorId      String
+  appointmentId String?
+  amendsId      String?
+  title         String?
+  content       String
+  createdAt     DateTime @default(now())
+
+  clinic  Clinic               @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient Patient              @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  author  User                 @relation(fields: [authorId], references: [id], onDelete: NoAction)
+  amends  MedicalRecordEntry?  @relation("Amendment", fields: [amendsId], references: [id], onDelete: NoAction)
+  amendments MedicalRecordEntry[] @relation("Amendment")
+
+  @@index([clinicId, patientId, createdAt])
+  @@map("medical_record_entries")
+}
+
+// Valores em CENTAVOS (inteiro). Lançamentos nunca são apagados: cancelam-se.
+model FinancialTransaction {
+  id            String            @id @default(uuid())
+  clinicId      String
+  type          TransactionType
+  status        TransactionStatus @default(PENDING)
+  description   String
+  category      String
+  amountCents   Int
+  dueDate       DateTime          @db.Date
+  paidAt        DateTime?
+  paymentMethod PaymentMethod?
+  patientId     String?
+  appointmentId String?
+  createdById   String
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  clinic      Clinic       @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  patient     Patient?     @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  createdBy   User         @relation(fields: [createdById], references: [id], onDelete: NoAction)
+
+  @@index([clinicId, dueDate])
+  @@index([clinicId, status, dueDate])
+  @@index([clinicId, patientId])
+  @@map("financial_transactions")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  clinicId   String?
+  userId     String?
+  action     String
+  entity     String?
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  clinic Clinic? @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+
+  @@index([clinicId, createdAt])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUST
+}
+
+// Itens de estoque da clínica (insumos, materiais). `quantity` é o saldo atual e só muda por movimentação.
+model StockItem {
+  id          String   @id @default(uuid())
+  clinicId    String
+  name        String
+  sku         String?
+  unit        String   @default("un")
+  quantity    Int      @default(0)
+  minQuantity Int      @default(0)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  clinic    Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  movements StockMovement[]
+  batches   StockBatch[]
+
+  @@unique([clinicId, name])
+  @@index([clinicId, active])
+  @@map("stock_items")
+}
+
+// Livro-razão do estoque: imutável (sem editar/apagar). `delta` tem sinal; `balanceAfter` é o saldo resultante.
+model StockMovement {
+  id           String            @id @default(uuid())
+  clinicId     String
+  itemId       String
+  batchId      String?
+  // Paciente que recebeu o material (só em saídas; rastreabilidade de lote). Opcional.
+  patientId    String?
+  // Consulta em que o material foi usado (só em saídas). Opcional; se informada, define o paciente.
+  appointmentId String?
+  type         StockMovementType
+  delta        Int
+  balanceAfter Int
+  reason       String?
+  userId       String?
+  createdAt    DateTime          @default(now())
+
+  clinic Clinic    @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  item   StockItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  batch  StockBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  patient Patient?   @relation(fields: [patientId], references: [id], onDelete: NoAction)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: NoAction)
+
+  @@index([clinicId, itemId, createdAt])
+  @@index([clinicId, patientId])
+  @@index([clinicId, appointmentId])
+  @@index([batchId])
+  @@map("stock_movements")
+}
+
+// Lote de um item. O saldo do item (`StockItem.quantity`) inclui os lotes; a diferença é saldo sem lote.
+model StockBatch {
+  id        String    @id @default(uuid())
+  clinicId  String
+  itemId    String
+  lotCode   String
+  expiresAt DateTime? @db.Date
+  quantity  Int       @default(0)
+  createdAt DateTime  @default(now())
+
+  clinic    Clinic          @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  item      StockItem       @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@unique([itemId, lotCode])
+  @@index([clinicId, expiresAt])
+  @@map("stock_batches")
+}

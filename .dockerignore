@@ -1,0 +1,16 @@
+# Nada disto deve entrar no contexto de build: node_modules do host (links e binários da outra plataforma)
+# sobrescreveriam os da imagem, e .env/anexos vazariam segredos e dados.
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.log
+.env
+.env.*
+!.env.example
+storage
+test-results
+playwright-report
+.github
+e2e
+.git
